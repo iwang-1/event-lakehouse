@@ -2,3 +2,5 @@
 __pycache__/
 .pytest_cache/
 spark-warehouse/
+flink/lib/*.jar
+flink-out/
