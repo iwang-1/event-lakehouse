@@ -1,6 +1,10 @@
 # event-lakehouse
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 A small streaming + warehouse toolkit, run locally in Docker: single-broker Kafka (KRaft), MySQL 8.4, LocalStack (SNS/SQS) and a Flink 1.20 session cluster.
+
+## What's inside
 
 - **Streaming job (`lakehouse/stream.py`)** - Spark Structured Streaming reads a Kafka topic, drops redelivered events by `event_id` inside a 2-minute watermark, aggregates 1-minute per-merchant revenue windows, and appends them to Parquet with a checkpoint. The test publishes 600 synthetic events with ~5% duplicates and ~5% 90-second-late events, and checks that every output window equals a plain-Python oracle exactly.
 - **Point-in-time features (`lakehouse/features.py`)** - DuckDB `ASOF` join so a training label only sees feature values at or before its timestamp; includes a leakage check.
@@ -19,7 +23,7 @@ A small streaming + warehouse toolkit, run locally in Docker: single-broker Kafk
 | Outbox atomicity | a failed order insert leaves no outbox row (203 orders, 203 outbox rows) |
 | SNS fan-out (12 windows + 1 late-correction + 1 poison message) | each of 2 queues receives 13 good messages; poison message ends up in the DLQ once per queue (2 total); queues empty afterwards |
 
-```
+```sh
 docker compose up -d      # kafka, mysql, localstack, flink-jm/tm
 sh flink/get_jar.sh       # downloads the Flink Kafka connector jar (not committed)
 python -m venv .venv && .venv/bin/pip install pyspark==3.5.3 kafka-python-ng duckdb pytest pyarrow pymysql cryptography boto3
