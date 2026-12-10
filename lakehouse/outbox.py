@@ -1,5 +1,4 @@
-"""MySQL transactional outbox -> Kafka. Orders and their outbox row commit in one transaction; the poller
-publishes unpublished rows (at-least-once) and marks them after the Kafka ack. Replays reuse the same event_id."""
+"""MySQL transactional outbox -> Kafka. Orders and their outbox row commit in one transaction; the poller publishes unpublished rows (at-least-once) and marks them after the Kafka ack."""
 import json
 import pymysql
 from kafka import KafkaProducer
