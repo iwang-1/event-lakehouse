@@ -1,8 +1,9 @@
 # event-lakehouse
 
+[![CI](https://github.com/iwang-1/event-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/iwang-1/event-lakehouse/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-A small streaming + warehouse toolkit, run locally in Docker: single-broker Kafka (KRaft), MySQL 8.4, LocalStack (SNS/SQS) and a Flink 1.20 session cluster.
+A small streaming + warehouse toolkit. The Spark, DuckDB and parity code runs in-process and is tested in CI; the Kafka, MySQL, SNS and Flink pieces run locally in Docker: single-broker Kafka (KRaft), MySQL 8.4, LocalStack (SNS/SQS) and a Flink 1.20 session cluster.
 
 ## What's inside
 
@@ -14,23 +15,41 @@ A small streaming + warehouse toolkit, run locally in Docker: single-broker Kafk
 - **SNS fan-out (`lakehouse/notify.py`)** - window-finalized and late-event notifications go to an SNS topic on LocalStack with two SQS subscriber queues; each queue redrives to a dead-letter queue after 2 failed receives.
 - **Flink SQL job (`flink/windowed_revenue.sql`)** - the same event-time dedup and 1-minute merchant windows as the Spark job, reading the same topic and writing JSON files.
 
-## Results at a glance (local Docker, `pytest`, 6 tests passing)
-| Check | Result |
+## Run the tests
+
+**In CI (GitHub Actions, no Docker)**: 5 tests, run with `python -m pytest`. Needs Python 3.12 and Java 17 (Spark local mode).
+
+```sh
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -s
+```
+
+| Test | What it checks | Result |
+|---|---|---|
+| `test_stream_local.py` | Spark `local[2]` reads JSON files instead of Kafka and runs the same dedup + window code (`windowed_revenue`) | 635 events in, 35 duplicates, 34 windows; all 34 equal the plain-Python oracle |
+| `test_features.py` | DuckDB ASOF join; leakage check on the join and on a deliberately naive join | 0 leaking rows from the ASOF join; the naive join gives 2 of 3 |
+| `test_parity.py` | identical tables pass; drifted table is flagged | 1 missing key, 1 extra key, 2 mismatched columns found |
+| `test_late_events.py` | late-event detector (pure function) | 1 of 4 events flagged |
+
+**Not in CI (needs the Docker stack, run locally)**: `tests/integration/` covers Kafka, the outbox on MySQL, the SNS/SQS fan-out on LocalStack, and the Flink job. Numbers below were measured by hand on a Mac and are not re-checked by CI.
+
+```sh
+docker compose up -d      # kafka, mysql, localstack, flink-jm/tm
+sh flink/get_jar.sh       # downloads the Flink Kafka connector jar (not committed)
+.venv/bin/pip install pymysql cryptography
+.venv/bin/python -m pytest tests/integration
+```
+
+| Check (local Docker) | Result |
 |---|---|
-| Spark windows vs plain-Python oracle (600 events, ~5% dups, ~5% late) | 34 of 34 windows match |
+| Spark from Kafka vs oracle (600 events, ~5% dups, ~5% late) | 34 of 34 windows match |
 | Flink SQL windows vs oracle and vs Spark, same topic | 34 of 34 match the oracle; 34 of 34 match Spark |
 | Outbox crash between Kafka ack and mark (203 orders) | 203 rows in, 303 Kafka messages, 203 distinct ids, 100 duplicates, 0 lost; Spark windows from that topic match the oracle (10 of 10) |
 | Outbox atomicity | a failed order insert leaves no outbox row (203 orders, 203 outbox rows) |
 | SNS fan-out (12 windows + 1 late-correction + 1 poison message) | each of 2 queues receives 13 good messages; poison message ends up in the DLQ once per queue (2 total); queues empty afterwards |
 
-```sh
-docker compose up -d      # kafka, mysql, localstack, flink-jm/tm
-sh flink/get_jar.sh       # downloads the Flink Kafka connector jar (not committed)
-python -m venv .venv && .venv/bin/pip install pyspark==3.5.3 kafka-python-ng duckdb pytest pyarrow pymysql cryptography boto3
-.venv/bin/pytest
-```
-
-## Limits
+## Scope and limits
+- CI covers only the in-process parts above. The Kafka source, outbox, SNS/SQS and Flink code have no CI; the integration tests were last run by hand.
 - Local Docker and LocalStack only: single Kafka broker, one MySQL container, Spark `local[2]`, a one-JobManager/one-TaskManager Flink cluster. No cloud AWS, no production deployment, no throughput or scale numbers; synthetic data only.
 - The Spark test uses `availableNow`, and the Flink job reads a bounded range (`scan.bounded.mode = latest-offset`), so neither runs as a long-lived stream here.
 - No end-to-end exactly-once claim. The outbox is at-least-once (the crash test shows 100 duplicate messages) and downstream dedup by `event_id` makes the results correct; the producer uses `acks=all` with retries and no idempotent mode.
