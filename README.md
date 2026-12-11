@@ -37,4 +37,3 @@ python -m venv .venv && .venv/bin/pip install pyspark==3.5.3 kafka-python-ng duc
 - The Flink job dedups within each 1-minute window, which is equivalent to the Spark job's watermarked dedup only because duplicates here share an event time. The Flink watermark is 2 minutes of out-of-orderness; no event was dropped as late in these runs. Flink output is plain JSON files, not Parquet.
 - SNS/SQS behaviour is LocalStack's emulation; the late-event detector is a small pure function and is not wired to Spark's dropped rows. Notification publishing is not tied to a running job.
 - No Iceberg, no Flink checkpoint-recovery test, no MySQL replication or CDC.
-- Built with AI assistance (Claude); I ran and checked the tests above.
